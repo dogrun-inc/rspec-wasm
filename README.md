@@ -7,7 +7,7 @@
 [English](README.md) | [日本語](README-ja.md)
 
 [![Node.js](https://img.shields.io/badge/Node.js-18+-417E38?logo=Node.js&logoColor=white)](https://nodejs.org/)
-[![Ruby 4.0](https://img.shields.io/badge/Ruby-4.0-CC342D?logo=ruby&logoColor=white)](https://www.ruby-lang.org/)
+[![Default Ruby 4.0](https://img.shields.io/badge/Ruby-default%204.0-CC342D?logo=ruby&logoColor=white)](https://www.ruby-lang.org/)
 [![ruby.wasm 2.x](https://img.shields.io/badge/ruby.wasm-2.x-654FF0?logo=webassembly&logoColor=white)](https://github.com/ruby/ruby.wasm)
 [![RSpec 3.13](https://img.shields.io/badge/RSpec-3.13-E9573F)](https://rspec.info/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -130,6 +130,26 @@ npx rspec-wasm --config config/rspec-wasm.mjs spec/example_spec.rb
 
 Configuration files execute arbitrary JavaScript in the Node.js process. Only use trusted configuration and dependencies.
 
+### Using a Different Ruby Version
+
+The bundled Ruby 4.0 WASM is used by default. To use another version, add the corresponding official npm package and set `wasmPath` to its WASM binary. For example, for Ruby 3.4:
+
+```bash
+npm install --save-dev --save-exact @ruby/3.4-wasm-wasi@2.10.1
+```
+
+In the workspace's `rspec-wasm.config.mjs`:
+
+```js
+export default {
+  wasmPath: "./node_modules/@ruby/3.4-wasm-wasi/dist/ruby+stdlib.wasm",
+};
+```
+
+Run `npx rspec-wasm` as usual. For Ruby 3.3, replace `3.4` with `3.3` in both the package name and path.
+
+With the official versioned packages and `@ruby/wasm-wasi` both at 2.10.1, basic RSpec, `require_relative`, mocks, and JavaScript Promise execution were verified on Ruby 3.3.3 and 3.4.1. Under the same conditions, Ruby 3.2.4 failed to run specs with a `SystemStackError`. Compatibility with all features or other versions is not guaranteed.
+
 ### Using a Custom Ruby WASM
 
 Set `wasmPath` in `rspec-wasm.config.mjs` to use a custom Ruby WASM, for example one created with `rbwasm pack`:
@@ -178,9 +198,8 @@ bundle clean
 ```
 
 Notes:
-* Host-installed gems must be pure Ruby; native extensions cannot be loaded from the host.
 * `rspec-wasm` resolves additional gem libraries from `vendor/bundle/ruby/*/gems/*/lib`. With the default runtime, bundled RSpec takes precedence over those gems; custom WASM resolution is described above.
-* Ruby and Bundler are only required to install or update additional gems. Spec execution uses the bundled Ruby 4.0 WASM unless a custom `wasmPath` is configured.
+* Ruby and Bundler are only required to install or update additional gems.
 * Commit `Gemfile` and `Gemfile.lock`. Whether to commit `vendor/bundle` depends on your project's deployment policy.
 
 ---

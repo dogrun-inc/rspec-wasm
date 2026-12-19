@@ -7,7 +7,7 @@
 [English](README.md) | [日本語](README-ja.md)
 
 [![Node.js](https://img.shields.io/badge/Node.js-18+-417E38?logo=Node.js&logoColor=white)](https://nodejs.org/ja)
-[![Ruby 4.0](https://img.shields.io/badge/Ruby-4.0-CC342D?logo=ruby&logoColor=white)](https://www.ruby-lang.org/ja/)
+[![Default Ruby 4.0](https://img.shields.io/badge/Ruby-default%204.0-CC342D?logo=ruby&logoColor=white)](https://www.ruby-lang.org/ja/)
 [![ruby.wasm 2.x](https://img.shields.io/badge/ruby.wasm-2.x-654FF0?logo=webassembly&logoColor=white)](https://github.com/ruby/ruby.wasm)
 [![RSpec 3.13](https://img.shields.io/badge/RSpec-3.13-E9573F)](https://rspec.info/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -130,6 +130,26 @@ npx rspec-wasm --config config/rspec-wasm.mjs spec/example_spec.rb
 
 設定ファイルは Node.js プロセス内で任意の JavaScript を実行します。信頼できる設定と依存関係のみを使用してください。
 
+### 別の Ruby バージョンを使用
+
+既定では同梱の Ruby 4.0 WASM を使用します。別のバージョンを使うには、対応する公式 npm パッケージを追加し、その WASM を `wasmPath` に指定します。例えば Ruby 3.4 の場合：
+
+```bash
+npm install --save-dev --save-exact @ruby/3.4-wasm-wasi@2.10.1
+```
+
+ワークスペースの `rspec-wasm.config.mjs`：
+
+```js
+export default {
+  wasmPath: "./node_modules/@ruby/3.4-wasm-wasi/dist/ruby+stdlib.wasm",
+};
+```
+
+通常どおり `npx rspec-wasm` を実行します。Ruby 3.3 の場合は、パッケージ名とパスの `3.4` を `3.3` に変更してください。
+
+公式パッケージ 2.10.1 と `@ruby/wasm-wasi` 2.10.1 の組み合わせで、Ruby 3.3.3 および 3.4.1 の基本的な RSpec、`require_relative`、mock、JavaScript Promise の実行を確認しています。同じ条件の Ruby 3.2.4 では `SystemStackError` が発生し、spec を実行できませんでした。すべての機能や他のバージョンの互換性を保証するものではありません。
+
 ### カスタム Ruby WASM の使用
 
 `rspec-wasm.config.mjs` の `wasmPath` で、`rbwasm pack` などで作成したカスタム Ruby WASM を指定できます：
@@ -178,9 +198,8 @@ bundle clean
 ```
 
 補足:
-* ホストから読み込む Gem は pure Ruby のものに限ります。ホスト向けネイティブ拡張は読み込めません。
 * `rspec-wasm` は `vendor/bundle/ruby/*/gems/*/lib` から追加 Gem を解決します。既定のランタイムでは同梱 RSpec がそれらに優先されます。カスタム WASM の解決順は上記を参照してください。
-* Ruby と Bundler が必要なのは追加 Gem のインストールまたは更新時だけです。spec の実行には、`wasmPath` の指定がなければ同梱 Ruby 4.0 WASM を使用します。
+* Ruby と Bundler が必要なのは追加 Gem のインストールまたは更新時だけです。
 * Gemfile と Gemfile.lock はコミットしてください。vendor/bundle をコミットするかは、プロジェクトの配布方針に合わせてください。
 
 ---
