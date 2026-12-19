@@ -27,7 +27,7 @@ Traditionally, running Ruby code in WebAssembly or Node.js required wrapping Rub
 
 ## Limitations
 
-- **No Support for C-extension Gems**: Gems requiring native C extensions cannot be executed inside WASM. Only pure Ruby code and pure Ruby gems are supported.
+- **Native C-extension Gems**: Host-native extensions cannot be loaded into WASM. A custom build may include extensions compiled for that WASM runtime.
 - **Bundler**: Additional pure Ruby gems must be installed into the project-local `vendor/bundle` directory as described below. Gems installed only in the system location are not resolved.
 - **Failure Source Snippets**: RSpec may be unable to display the failing source line because Ruby WASM cannot directly read files from the host filesystem. Assertion details and backtraces are still shown.
 
@@ -130,6 +130,42 @@ npx rspec-wasm --config config/rspec-wasm.mjs spec/example_spec.rb
 
 Configuration files execute arbitrary JavaScript in the Node.js process. Only use trusted configuration and dependencies.
 
+### Using a Custom Ruby WASM
+
+Set `wasmPath` in `rspec-wasm.config.mjs` to use a custom Ruby WASM, for example one created with `rbwasm pack`:
+
+```js
+export default {
+  wasmPath: "./build/ruby.wasm",
+  async setup({ vm }) {
+    // Load any initialization required by the custom environment.
+    vm.eval('require "rubygems"');
+  },
+};
+```
+
+The path is absolute or relative to the workspace root (the working directory), even when `--config` selects a configuration file in another directory. Omit `wasmPath` to keep using the bundled Ruby 4.0 WASM. A missing or invalid custom WASM fails the run; it does not fall back to the bundled runtime.
+
+The custom module must be compatible with the installed `@ruby/wasm-wasi` `DefaultRubyVM`, including its WASI/JS imports and Ruby VM interface. It must provide `js`, `json`, `stringio`, and the standard libraries required by RSpec and the application. This does not guarantee compatibility with every `rbwasm pack` output or Ruby version. Use only trusted WASM and configuration.
+
+For a custom WASM, `require` first searches the Ruby VM's own libraries and embedded gems, then falls back to the workspace, bundled RSpec, and `vendor/bundle`, in that order. A dependency error from an embedded feature is propagated instead of replacing that feature with a host file. For `rspec` and `rspec/...`, the presence of embedded `rspec/core` selects embedded RSpec; otherwise the host resolver is used. Missing RSpec components fail instead of being borrowed from the other side. If the custom environment already loaded RSpec before the hook is installed, that existing state still applies.
+
+This is require-path resolution, not a full Bundler dependency solver: gem versions and compatibility are not automatically verified. Keep each RSpec installation and its dependencies compatible. Existing host-side `load` behavior and host file access restrictions remain unchanged.
+
+For example, with an RgGen WASM containing `rggen-core`, a workspace spec can exercise the embedded gem:
+
+```ruby
+require "rggen/core"
+
+RSpec.describe "embedded RgGen" do
+  it "creates a builder" do
+    expect(RgGen::Core::Builder.create).to be_a(RgGen::Core::Builder::Builder)
+  end
+end
+```
+
+Save it as `spec/rggen_spec.rb` and run `npx rspec-wasm`. Use `setup` to load any RubyGems or application initialization the custom build requires.
+
 ### Using Additional Gems with Bundler
 
 Add pure Ruby gems to your `Gemfile`, then install them into the project-local Bundler path:
@@ -142,9 +178,9 @@ bundle clean
 ```
 
 Notes:
-* ruby.wasm supports pure Ruby gems only.
-* `rspec-wasm` resolves additional gem libraries from `vendor/bundle/ruby/*/gems/*/lib`; the bundled RSpec version takes precedence over gems with the same require path.
-* Ruby and Bundler are only required to install or update additional gems. Spec execution uses the bundled Ruby 4.0 WASM runtime.
+* Host-installed gems must be pure Ruby; native extensions cannot be loaded from the host.
+* `rspec-wasm` resolves additional gem libraries from `vendor/bundle/ruby/*/gems/*/lib`. With the default runtime, bundled RSpec takes precedence over those gems; custom WASM resolution is described above.
+* Ruby and Bundler are only required to install or update additional gems. Spec execution uses the bundled Ruby 4.0 WASM unless a custom `wasmPath` is configured.
 * Commit `Gemfile` and `Gemfile.lock`. Whether to commit `vendor/bundle` depends on your project's deployment policy.
 
 ---

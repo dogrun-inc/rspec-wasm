@@ -73,24 +73,6 @@ module CustomRequireHook
     end
 
     super(name, wrap)
-  rescue LoadError => e
-    if !feature_name.end_with?(".rb")
-      rb_feature = "#{feature_name}.rb"
-      res_rb = JS.global.call(:resolveRubyModule, rb_feature).to_s
-      if !res_rb.empty? && res_rb != "null" && res_rb != "undefined"
-        data = JSON.parse(res_rb)
-        ruby_code = data["code"]
-        file_path = data["file_path"]
-
-        clear_autoload_for(feature_name)
-        clear_autoload_for(rb_feature)
-        clear_autoload_for(file_path)
-
-        eval(ruby_code, TOPLEVEL_BINDING, file_path)
-        return true
-      end
-    end
-    raise e
   end
 
   # Intercepts +Kernel#require_relative+ calls.
@@ -130,11 +112,47 @@ module CustomRequireHook
     feature_name = name.to_s
     return false if $LOADED_FEATURES_SET[feature_name]
 
+    prefer_embedded = defined?(RSPEC_WASM_PREFER_EMBEDDED) && RSPEC_WASM_PREFER_EMBEDDED
+    rspec_feature = feature_name == "rspec" || feature_name == "rspec.rb" ||
+      feature_name.start_with?("rspec/")
+
+    if prefer_embedded && rspec_feature
+      unless CustomRequireHook.instance_variable_defined?(:@rspec_source)
+        # Select one source for the whole RSpec family before loading any component.
+        features_before = $LOADED_FEATURES.dup
+        CustomRequireHook.instance_variable_set(:@rspec_source, :embedded)
+        begin
+          loaded = super("rspec/core")
+        rescue LoadError => error
+          raise unless error.path == "rspec/core"
+
+          CustomRequireHook.instance_variable_set(:@rspec_source, :host)
+        else
+          return loaded if feature_name == "rspec/core" || feature_name == "rspec/core.rb"
+
+          expected = feature_name.end_with?(".rb", ".so") ? feature_name : "#{feature_name}.rb"
+          return true if ($LOADED_FEATURES - features_before).any? { |path| path == expected || path.end_with?("/#{expected}") }
+        end
+      end
+
+      if CustomRequireHook.instance_variable_get(:@rspec_source) == :embedded
+        return super(name)
+      end
+    elsif prefer_embedded
+      begin
+        return super(name)
+      rescue LoadError => error
+        raise unless error.path == feature_name
+      end
+    end
+
     res = JS.global.call(:resolveRubyModule, feature_name).to_s
     if !res.empty? && res != "null" && res != "undefined"
       data = JSON.parse(res)
       ruby_code = data["code"]
       file_path = data["file_path"]
+
+      return false if $LOADED_FEATURES_SET[file_path]
 
       $LOADED_FEATURES_SET[feature_name] = true
       $LOADED_FEATURES_SET[file_path] = true
@@ -143,36 +161,24 @@ module CustomRequireHook
       clear_autoload_for(feature_name)
       clear_autoload_for(file_path)
 
-      eval(ruby_code, TOPLEVEL_BINDING, file_path)
+      loaded = false
+      begin
+        eval(ruby_code, TOPLEVEL_BINDING, file_path)
+        loaded = true
+      ensure
+        unless loaded
+          $LOADED_FEATURES_SET.delete(feature_name)
+          $LOADED_FEATURES_SET.delete(file_path)
+          $LOADED_FEATURES.delete(file_path)
+        end
+      end
       return true
     end
 
-    super(name)
-  rescue LoadError => e
-    if !feature_name.end_with?(".rb")
-      rb_feature = "#{feature_name}.rb"
-      if !$LOADED_FEATURES_SET[rb_feature]
-        res_rb = JS.global.call(:resolveRubyModule, rb_feature).to_s
-        if !res_rb.empty? && res_rb != "null" && res_rb != "undefined"
-          data = JSON.parse(res_rb)
-          ruby_code = data["code"]
-          file_path = data["file_path"]
-
-          $LOADED_FEATURES_SET[feature_name] = true
-          $LOADED_FEATURES_SET[rb_feature] = true
-          $LOADED_FEATURES_SET[file_path] = true
-          $LOADED_FEATURES << file_path unless $LOADED_FEATURES.include?(file_path)
-
-          clear_autoload_for(feature_name)
-          clear_autoload_for(rb_feature)
-          clear_autoload_for(file_path)
-
-          eval(ruby_code, TOPLEVEL_BINDING, file_path)
-          return true
-        end
-      end
+    if prefer_embedded && rspec_feature
+      raise LoadError, "RSpec feature not found in the selected host RSpec: #{feature_name}"
     end
-    raise e
+    super(name)
   end
 end
 

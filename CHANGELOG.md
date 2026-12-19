@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Allow a compatible custom Ruby WASM to be selected with `wasmPath` in the configuration.
+
+### Changed
+
+- Prefer embedded features for custom WASM and keep RSpec components on the selected embedded or host side. Propagate dependency loading errors without silently substituting another file.
+
 ## [0.2.0] - 2026-10-15
 
 ### Changed

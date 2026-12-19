@@ -27,7 +27,7 @@
 
 ## 制約事項
 
-- **C 拡張 Gem の非対応**: C 拡張（Native Extensions）を含む Gem は実行できません。純粋な Ruby コードおよび Gem のみが対象です。
+- **ホストの C 拡張 Gem**: ホスト向けのネイティブ拡張は WASM に読み込めません。カスタムビルドには、その WASM 向けにコンパイルされた拡張を含められる場合があります。
 - **Bundler**: 追加する pure Ruby Gem は、後述の手順でプロジェクト内の `vendor/bundle` へインストールしてください。システム領域にのみインストールされた Gem は解決しません。
 - **失敗箇所のソース表示**: Ruby WASM からホストファイルシステムを直接読み取れないため、RSpec が失敗したソース行を表示できない場合があります。アサーションの詳細とバックトレースは表示されます。
 
@@ -130,6 +130,42 @@ npx rspec-wasm --config config/rspec-wasm.mjs spec/example_spec.rb
 
 設定ファイルは Node.js プロセス内で任意の JavaScript を実行します。信頼できる設定と依存関係のみを使用してください。
 
+### カスタム Ruby WASM の使用
+
+`rspec-wasm.config.mjs` の `wasmPath` で、`rbwasm pack` などで作成したカスタム Ruby WASM を指定できます：
+
+```js
+export default {
+  wasmPath: "./build/ruby.wasm",
+  async setup({ vm }) {
+    // カスタム環境に必要な初期化を行います。
+    vm.eval('require "rubygems"');
+  },
+};
+```
+
+パスは絶対パス、またはワークスペースのルート（起動時の作業ディレクトリ）からの相対パスです。`--config` で別ディレクトリの設定ファイルを指定しても基準は変わりません。`wasmPath` を省略すると従来どおり同梱の Ruby 4.0 WASM を使用します。指定した WASM が見つからない、または無効な場合はエラーとなり、同梱版へ自動的に切り替わることはありません。
+
+カスタム WASM は、インストール済みの `@ruby/wasm-wasi` の `DefaultRubyVM` と互換性があり、WASI/JS の import や Ruby VM インターフェースを満たす必要があります。また、`js`、`json`、`stringio`、RSpec やアプリケーションに必要な標準ライブラリが必要です。すべての `rbwasm pack` 成果物や Ruby バージョンとの互換性を保証するものではありません。信頼できる WASM と設定のみを使用してください。
+
+カスタム WASM では、`require` はまず Ruby VM のライブラリと埋め込み Gem を検索し、見つからない場合にワークスペース、同梱 RSpec、`vendor/bundle` の順に検索します。埋め込みファイル内の依存関係エラーは、ホスト側の同名ファイルで隠さずに伝播します。`rspec` と `rspec/...` は、埋め込みの `rspec/core` があれば埋め込み版、それ以外はホスト側を選択し、不足する RSpec コンポーネントを別の側から混在させずエラーにします。require hook の登録前に RSpec が読み込まれていた場合は、その状態が残ります。
+
+これは require パスの解決であり、Bundler の依存関係ソルバーではありません。Gem のバージョンや互換性は自動検証しないため、RSpec 一式と依存 Gem は互換性のある組み合わせにしてください。ホスト側の `load` の優先順位とファイルアクセス制限は変わりません。
+
+例えば `rggen-core` が埋め込まれた RgGen の WASM では、ワークスペースの spec から埋め込み Gem をテストできます：
+
+```ruby
+require "rggen/core"
+
+RSpec.describe "embedded RgGen" do
+  it "creates a builder" do
+    expect(RgGen::Core::Builder.create).to be_a(RgGen::Core::Builder::Builder)
+  end
+end
+```
+
+`spec/rggen_spec.rb` として保存し、`npx rspec-wasm` を実行します。RubyGems やアプリケーションの初期化が必要な場合は `setup` で行ってください。
+
 ### Bundler による追加 Gem の導入
 
 アプリケーションで Gem を使用する場合は、`Gemfile` に Gem を追加し、Bundler を使用してプロジェクト内の Bundler パスへインストールします：
@@ -142,9 +178,9 @@ bundle clean
 ```
 
 補足:
-* ruby.wasm では、pure Ruby Gem のみが使用可能です。
-* `rspec-wasm` は `vendor/bundle/ruby/*/gems/*/lib` から追加 Gem のライブラリを解決し、同じ require パスがある場合は同梱版 RSpec を優先します。
-* Ruby と Bundler が必要なのは追加 Gem のインストールまたは更新時だけで、spec の実行には同梱された Ruby 4.0 WASM ランタイムを使用します。
+* ホストから読み込む Gem は pure Ruby のものに限ります。ホスト向けネイティブ拡張は読み込めません。
+* `rspec-wasm` は `vendor/bundle/ruby/*/gems/*/lib` から追加 Gem を解決します。既定のランタイムでは同梱 RSpec がそれらに優先されます。カスタム WASM の解決順は上記を参照してください。
+* Ruby と Bundler が必要なのは追加 Gem のインストールまたは更新時だけです。spec の実行には、`wasmPath` の指定がなければ同梱 Ruby 4.0 WASM を使用します。
 * Gemfile と Gemfile.lock はコミットしてください。vendor/bundle をコミットするかは、プロジェクトの配布方針に合わせてください。
 
 ---
