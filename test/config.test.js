@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, parseCliArguments, runWithConfig } from "../src/config.js";
+import { resolveRubyWasmBinary } from "../src/vm.js";
 
 const cliPath = fileURLToPath(new URL("../bin/rspec-wasm.js", import.meta.url));
 
@@ -91,6 +92,15 @@ test("loadConfig: validates configuration hooks", async (t) => {
   await assert.rejects(() => loadConfig({ workspaceRoot }), /'setup' must be a function/);
 });
 
+test("loadConfig: validates a custom WASM path", async (t) => {
+  const workspaceRoot = createTemporaryWorkspace(t);
+  fs.writeFileSync(
+    path.join(workspaceRoot, "rspec-wasm.config.mjs"),
+    "export default { wasmPath: 123 };\n"
+  );
+  await assert.rejects(() => loadConfig({ workspaceRoot }), /'wasmPath' must be a non-empty string/);
+});
+
 test("runWithConfig: awaits setup and always runs teardown", async () => {
   const calls = [];
   const context = { vm: {}, workspaceRoot: "/workspace" };
@@ -169,4 +179,48 @@ export default {
 
   assert.match(output, /1 example, 0 failures/);
   assert.equal(fs.readFileSync(path.join(workspaceRoot, "teardown.txt"), "utf-8"), "done");
+});
+
+test("CLI: loads a custom WASM relative to the workspace and runs setup", (t) => {
+  const workspaceRoot = createTemporaryWorkspace(t);
+  fs.mkdirSync(path.join(workspaceRoot, "spec"));
+  fs.mkdirSync(path.join(workspaceRoot, "lib"));
+  fs.writeFileSync(path.join(workspaceRoot, "lib", "stringio.rb"), 'raise "host stringio was selected"\n');
+  fs.copyFileSync(resolveRubyWasmBinary(), path.join(workspaceRoot, "custom.wasm"));
+  fs.writeFileSync(
+    path.join(workspaceRoot, "rspec-wasm.config.mjs"),
+    `export default {
+      wasmPath: "./custom.wasm",
+      setup({ vm }) { vm.eval("CUSTOM_WASM_SETUP = RSPEC_WASM_PREFER_EMBEDDED"); }
+    };\n`
+  );
+  fs.writeFileSync(
+    path.join(workspaceRoot, "spec", "custom_spec.rb"),
+    `RSpec.describe("custom WASM") { it("runs setup") { expect(CUSTOM_WASM_SETUP).to be(true) } }\n`
+  );
+
+  const output = execFileSync(process.execPath, [cliPath], {
+    cwd: workspaceRoot,
+    encoding: "utf-8",
+  });
+  assert.match(output, /1 example, 0 failures/);
+});
+
+test("CLI: reports a missing custom WASM without using the bundled runtime", (t) => {
+  const workspaceRoot = createTemporaryWorkspace(t);
+  fs.mkdirSync(path.join(workspaceRoot, "spec"));
+  fs.writeFileSync(path.join(workspaceRoot, "spec", "example_spec.rb"), "");
+  fs.writeFileSync(
+    path.join(workspaceRoot, "rspec-wasm.config.mjs"),
+    'export default { wasmPath: "./missing.wasm" };\n'
+  );
+
+  assert.throws(
+    () => execFileSync(process.execPath, [cliPath], { cwd: workspaceRoot, encoding: "utf-8", stdio: "pipe" }),
+    (error) => {
+      assert.notEqual(error.status, 0);
+      assert.match(error.stderr, /Custom Ruby WASM binary not found/);
+      return true;
+    }
+  );
 });
