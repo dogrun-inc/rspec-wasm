@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { WASI } from "node:wasi";
+import { RubyVM } from "@ruby/wasm-wasi";
 import { DefaultRubyVM } from "@ruby/wasm-wasi/dist/node";
 import { createRubyVM, resolveRubyWasmBinary } from "../src/vm.js";
 import { registerResolverBridge } from "../src/resolver.js";
@@ -190,4 +194,164 @@ test("custom WASM: an incomplete embedded RSpec does not fall back to host RSpec
     end
   `).toJS(), "rspec/support");
   assert.equal(vm.eval('defined?(RSPEC_TEST_CORE) == nil && defined?(RSPEC_TEST_SUPPORT) == nil').toJS(), true);
+});
+
+test("custom WASM: embedded require_relative never falls back to a host collision", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rspec-wasm-relative-"));
+  const workspace = path.join(root, "workspace");
+  const guest = path.join(root, "guest");
+  fs.mkdirSync(path.join(workspace, "embedded"), { recursive: true });
+  fs.mkdirSync(path.join(workspace, "embedded", "rspec"), { recursive: true });
+  fs.mkdirSync(path.join(guest, "rspec"), { recursive: true });
+  fs.writeFileSync(path.join(workspace, "embedded", "shared.rb"), "HOST_COLLISION = true\n");
+  fs.writeFileSync(path.join(workspace, "embedded", "rspec", "direct.rb"), "HOST_DIRECT_COLLISION = true\n");
+  fs.writeFileSync(path.join(guest, "rspec", "core.rb"), 'require_relative "../shared"\n');
+  const previousDirectory = process.cwd();
+  process.chdir(workspace);
+  t.after(() => {
+    process.chdir(previousDirectory);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const module = await WebAssembly.compile(fs.readFileSync(resolveRubyWasmBinary()));
+  const wasi = new WASI({ version: "preview1", returnOnExit: true, preopens: { "/embedded": guest } });
+  const { vm } = await RubyVM.instantiateModule({ module, wasip1: wasi });
+  registerResolverBridge();
+  vm.eval('$LOAD_PATH.unshift("/embedded"); RSPEC_WASM_PREFER_EMBEDDED = true');
+  vm.eval(fs.readFileSync(new URL("../src/require_hook.rb", import.meta.url), "utf-8"));
+
+  assert.equal(vm.eval(`
+    begin
+      require "rspec/core"
+      "unexpected success"
+    rescue LoadError => error
+      error.path
+    end
+  `).toJS(), "/embedded/shared");
+  assert.equal(vm.eval('defined?(HOST_COLLISION) == nil').toJS(), true);
+
+  fs.writeFileSync(path.join(guest, "shared.rb"), 'EMBEDDED_SHARED = "embedded"\n');
+  assert.equal(vm.eval('require "rspec/core"; EMBEDDED_SHARED').toJS(), "embedded");
+  assert.equal(vm.eval('defined?(HOST_COLLISION) == nil').toJS(), true);
+  assert.equal(vm.eval(`
+    begin
+      require "/embedded/rspec/direct"
+      "unexpected success"
+    rescue LoadError => error
+      error.path
+    end
+  `).toJS(), "/embedded/rspec/direct");
+  assert.equal(vm.eval('defined?(HOST_DIRECT_COLLISION) == nil').toJS(), true);
+});
+
+test("custom WASM: host require_relative stays on the host even when the path exists in the VM", async () => {
+  const vm = await createVMWithEmbeddedFeatures(
+    { "/host/child": 'RELATIVE_SOURCE = "embedded"' },
+    {
+      parent: 'require_relative "child"',
+      "/host/child": 'RELATIVE_SOURCE = "host"',
+    }
+  );
+  assert.equal(vm.eval('require "parent"; RELATIVE_SOURCE').toJS(), "host");
+});
+
+test("custom WASM: absolute RSpec requires stay on the selected host side", async () => {
+  const vm = await createVMWithEmbeddedFeatures(
+    { "/host/rspec/feature": 'RSPEC_ABSOLUTE_SOURCE = "embedded"' },
+    {
+      "rspec/core": 'RSPEC_TEST_CORE = "host"',
+      "/host/rspec/feature": 'RSPEC_ABSOLUTE_SOURCE = "host"',
+    }
+  );
+  assert.equal(vm.eval('require "rspec/core"; require "/host/rspec/feature"; RSPEC_ABSOLUTE_SOURCE').toJS(), "host");
+});
+
+test("custom WASM: absolute RSpec requires stay embedded while core is loading", async () => {
+  const vm = await createVMWithEmbeddedFeatures(
+    { "rspec/core": 'require "/embedded/rspec/missing"' },
+    { "/embedded/rspec/missing": "HOST_DIRECT_COLLISION = true" }
+  );
+  assert.equal(vm.eval(`
+    begin
+      require "rspec/core"
+      "unexpected success"
+    rescue LoadError => error
+      error.path
+    end
+  `).toJS(), "/embedded/rspec/missing");
+  assert.equal(vm.eval('defined?(HOST_DIRECT_COLLISION) == nil').toJS(), true);
+});
+
+test("custom WASM: host code loaded with load keeps its origin in later calls", async () => {
+  const vm = await createVMWithEmbeddedFeatures(
+    { "/host/child": 'RELATIVE_SOURCE = "embedded"' },
+    {
+      parent: 'module HostRelative; def self.child; require_relative "child"; end; end',
+      "/host/child": 'RELATIVE_SOURCE = "host"',
+    }
+  );
+  assert.equal(vm.eval('load "parent"; HostRelative.child').toJS(), true);
+  assert.equal(vm.eval("RELATIVE_SOURCE").toJS(), "host");
+  assert.equal(vm.eval("HostRelative.child").toJS(), false);
+});
+
+test("require_relative: rejects source paths present in both host and VM", async (t) => {
+  const guest = fs.mkdtempSync(path.join(os.tmpdir(), "rspec-wasm-ambiguous-"));
+  fs.writeFileSync(path.join(guest, "parent.rb"), "# VM file\n");
+  t.after(() => fs.rmSync(guest, { recursive: true, force: true }));
+  const module = await WebAssembly.compile(fs.readFileSync(resolveRubyWasmBinary()));
+  const wasi = new WASI({ version: "preview1", returnOnExit: true, preopens: { "/embedded": guest } });
+  const { vm } = await RubyVM.instantiateModule({ module, wasip1: wasi });
+  registerResolverBridge();
+  const resolve = globalThis.resolveRubyModule;
+  globalThis.resolveRubyModule = (name, exactPath) => name === "host_parent"
+    ? JSON.stringify({ file_path: "/embedded/parent.rb", code: 'require_relative "child"' })
+    : resolve(name, exactPath);
+  vm.eval(fs.readFileSync(new URL("../src/require_hook.rb", import.meta.url), "utf-8"));
+  assert.match(vm.eval(`
+    begin
+      require "host_parent"
+      "unexpected success"
+    rescue LoadError => error
+      error.message
+    end
+  `).toJS(), /ambiguous require_relative source/);
+});
+
+test("custom WASM: embedded RSpec runs a host spec with relative dependencies", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rspec-wasm-embedded-rspec-"));
+  const workspace = path.join(root, "workspace");
+  const guest = path.join(root, "guest");
+  fs.mkdirSync(path.join(workspace, "spec"), { recursive: true });
+  fs.mkdirSync(guest, { recursive: true });
+  for (const gem of [
+    "rspec-core-3.13.6",
+    "rspec-expectations-3.13.5",
+    "rspec-mocks-3.13.8",
+    "rspec-support-3.13.7",
+  ]) {
+    fs.cpSync(new URL(`../vendor/gems/${gem}/lib`, import.meta.url), guest, { recursive: true });
+  }
+  fs.writeFileSync(path.join(workspace, "spec", "support.rb"), "RELATIVE_TEST_VALUE = 42\n");
+  fs.writeFileSync(
+    path.join(workspace, "spec", "example_spec.rb"),
+    'require_relative "support"\nRSpec.describe("embedded RSpec") { it("loads host support") { expect(RELATIVE_TEST_VALUE).to eq(42) } }\n'
+  );
+  const previousDirectory = process.cwd();
+  process.chdir(workspace);
+  t.after(() => {
+    process.chdir(previousDirectory);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const module = await WebAssembly.compile(fs.readFileSync(resolveRubyWasmBinary()));
+  const wasi = new WASI({ version: "preview1", returnOnExit: true, preopens: { "/embedded": guest } });
+  const { vm } = await RubyVM.instantiateModule({ module, wasip1: wasi });
+  registerResolverBridge();
+  vm.eval('$LOAD_PATH.unshift("/embedded"); RSPEC_WASM_PREFER_EMBEDDED = true');
+  vm.eval(fs.readFileSync(new URL("../src/require_hook.rb", import.meta.url), "utf-8"));
+
+  assert.equal(await runSpecs(vm, ["spec/example_spec.rb"], { silent: true }), 0);
+  assert.equal(vm.eval('$LOADED_FEATURES.include?("/embedded/rspec/core.rb")').toJS(), true);
+  assert.equal(vm.eval("RELATIVE_TEST_VALUE").toJS(), 42);
 });
