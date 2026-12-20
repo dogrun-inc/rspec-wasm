@@ -255,6 +255,32 @@ test("custom WASM: host require_relative stays on the host even when the path ex
   assert.equal(vm.eval('require "parent"; RELATIVE_SOURCE').toJS(), "host");
 });
 
+test("require_relative: missing host files raise LoadError with the resolved path", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "rspec-wasm-missing-relative-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const parent = path.join(root, "parent.rb");
+  fs.writeFileSync(parent, 'require_relative "missing"\n');
+  const parentPath = fs.realpathSync(parent).replace(/\\/g, "/");
+
+  for (const options of [{}, { wasmPath: resolveRubyWasmBinary() }]) {
+    const vm = await createRubyVM({ ...options, allowOutsideRoots: true });
+    const expectedPath = vm.eval(`File.expand_path("missing", File.dirname(${JSON.stringify(parentPath)}))`).toJS();
+    const result = vm.eval(`
+      begin
+        require ${JSON.stringify(parentPath)}
+        "unexpected success"
+      rescue LoadError => error
+        JSON.generate([error.class.name, error.path, error.message])
+      end
+    `).toJS();
+    assert.deepEqual(JSON.parse(result), [
+      "LoadError",
+      expectedPath,
+      `cannot load such file -- ${expectedPath}`,
+    ]);
+  }
+});
+
 test("custom WASM: absolute RSpec requires stay on the selected host side", async () => {
   const vm = await createVMWithEmbeddedFeatures(
     { "/host/rspec/feature": 'RSPEC_ABSOLUTE_SOURCE = "embedded"' },
