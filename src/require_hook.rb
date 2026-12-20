@@ -14,6 +14,8 @@ $LOADED_FEATURES_SET ||= {}
 # Found files are evaluated directly in +TOPLEVEL_BINDING+, and pending +autoload+ triggers are cleared.
 #
 module CustomRequireHook
+  @host_sources = {}
+
   # Clears any pending +autoload+ constant definitions matching the given feature path.
   #
   # In CRuby, evaluating source code via +eval+ does not automatically clear internal +autoload+
@@ -68,6 +70,7 @@ module CustomRequireHook
       clear_autoload_for(feature_name)
       clear_autoload_for(file_path)
 
+      CustomRequireHook.instance_variable_get(:@host_sources)[File.expand_path(file_path)] = true
       eval(ruby_code, TOPLEVEL_BINDING, file_path)
       return true
     end
@@ -92,7 +95,19 @@ module CustomRequireHook
     end
     caller_dir = File.dirname(base_file)
     abs_feature = File.expand_path(relative_feature.to_s, caller_dir)
-    require(abs_feature)
+    host_sources = CustomRequireHook.instance_variable_get(:@host_sources)
+    if host_sources[File.expand_path(base_file)]
+      if File.file?(base_file)
+        raise LoadError, "ambiguous require_relative source exists in both host and Ruby VM: #{base_file}"
+      end
+      result = require_host_feature(abs_feature, true)
+      return result unless result.nil?
+      raise LoadError.new("cannot load such file -- #{abs_feature}", path: abs_feature)
+    end
+
+    # Call the original require with an explicit path: super on require_relative
+    # would resolve relative to this hook rather than the original caller.
+    CustomRequireHook.instance_method(:require).bind(self).super_method.call(abs_feature)
   end
 
   # Intercepts +Kernel#require+ calls.
@@ -115,6 +130,9 @@ module CustomRequireHook
     prefer_embedded = defined?(RSPEC_WASM_PREFER_EMBEDDED) && RSPEC_WASM_PREFER_EMBEDDED
     rspec_feature = feature_name == "rspec" || feature_name == "rspec.rb" ||
       feature_name.start_with?("rspec/")
+    if prefer_embedded && !rspec_feature
+      rspec_feature = rspec_source_path?(feature_name, caller_locations(1, 1).first)
+    end
 
     if prefer_embedded && rspec_feature
       unless CustomRequireHook.instance_variable_defined?(:@rspec_source)
@@ -146,7 +164,38 @@ module CustomRequireHook
       end
     end
 
-    res = JS.global.call(:resolveRubyModule, feature_name).to_s
+    result = require_host_feature(feature_name)
+    return result unless result.nil?
+
+    if prefer_embedded && rspec_feature
+      raise LoadError, "RSpec feature not found in the selected host RSpec: #{feature_name}"
+    end
+    super(name)
+  end
+
+  private
+
+  def rspec_source_path?(feature_name, caller_location)
+    source = CustomRequireHook.instance_variable_get(:@rspec_source)
+    return false unless source
+    return false unless feature_name.start_with?("/") || feature_name.match?(/\A[A-Za-z]:[\\\/]/)
+
+    host_sources = CustomRequireHook.instance_variable_get(:@host_sources)
+    feature_path = File.expand_path(feature_name)
+    candidates = $LOADED_FEATURES + [caller_location&.absolute_path || caller_location&.path].compact
+    candidates.any? do |loaded|
+      loaded_path = File.expand_path(loaded)
+      match = loaded_path.match(%r{\A(.*/rspec/)(?:core|support|expectations|mocks|matchers)(?:/|\.rb\z)})
+      next false unless match
+      loaded_source = host_sources[loaded_path] ? :host : :embedded
+      loaded_source == source && feature_path.start_with?(match[1])
+    end
+  end
+
+  def require_host_feature(feature_name, exact_path = false)
+    return false if $LOADED_FEATURES_SET[feature_name]
+
+    res = JS.global.call(:resolveRubyModule, feature_name, exact_path).to_s
     if !res.empty? && res != "null" && res != "undefined"
       data = JSON.parse(res)
       ruby_code = data["code"]
@@ -161,6 +210,7 @@ module CustomRequireHook
       clear_autoload_for(feature_name)
       clear_autoload_for(file_path)
 
+      CustomRequireHook.instance_variable_get(:@host_sources)[File.expand_path(file_path)] = true
       loaded = false
       begin
         eval(ruby_code, TOPLEVEL_BINDING, file_path)
@@ -174,11 +224,7 @@ module CustomRequireHook
       end
       return true
     end
-
-    if prefer_embedded && rspec_feature
-      raise LoadError, "RSpec feature not found in the selected host RSpec: #{feature_name}"
-    end
-    super(name)
+    nil
   end
 end
 

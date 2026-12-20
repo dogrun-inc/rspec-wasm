@@ -60,6 +60,7 @@ export function findSpecFiles(dir = "spec") {
  * @param {string} moduleName Feature or module name requested by Ruby VM
  * @param {Object} [options] Resolution options
  * @param {boolean} [options.allowOutsideRoots=false] Allow files outside the workspace and package roots
+ * @param {boolean} [options.exactPath=false] Resolve only an absolute host path
  * @returns {string|null} JSON string containing { file_path, code } or null
  */
 export function resolveRubyModule(moduleName, options = {}) {
@@ -75,8 +76,13 @@ export function resolveRubyModule(moduleName, options = {}) {
   const relativeFile = cleanName.endsWith(".rb") ? cleanName : `${cleanName}.rb`;
   const possiblePaths = [];
 
-  // 0. Leading-slash paths are workspace-relative first, then absolute
-  if (cleanName.startsWith("/")) {
+  // Host require_relative must not search unrelated workspace or gem paths.
+  if (options.exactPath) {
+    if (!path.isAbsolute(cleanName) && !/^[a-zA-Z]:\//.test(cleanName)) {
+      throw new Error(`Expected an absolute Ruby file path: ${moduleName}`);
+    }
+    possiblePaths.push(cleanName, relativeFile);
+  } else if (cleanName.startsWith("/")) {
     possiblePaths.push(path.join(workspaceRoot, cleanName.slice(1)));
     possiblePaths.push(path.join(workspaceRoot, relativeFile.slice(1)));
     possiblePaths.push(cleanName);
@@ -86,30 +92,32 @@ export function resolveRubyModule(moduleName, options = {}) {
     possiblePaths.push(relativeFile);
   }
 
-  // 1. Workspace root direct
-  possiblePaths.push(path.join(workspaceRoot, relativeFile));
-  possiblePaths.push(path.join(workspaceRoot, cleanName));
+  if (!options.exactPath) {
+    // 1. Workspace root direct
+    possiblePaths.push(path.join(workspaceRoot, relativeFile));
+    possiblePaths.push(path.join(workspaceRoot, cleanName));
 
-  // 2. User lib/ directory (e.g. lib/calculator.rb -> require "calculator")
-  possiblePaths.push(path.join(workspaceRoot, "lib", relativeFile));
+    // 2. User lib/ directory (e.g. lib/calculator.rb -> require "calculator")
+    possiblePaths.push(path.join(workspaceRoot, "lib", relativeFile));
 
-  // 3. User spec/ directory (e.g. spec/calculator_spec.rb -> require "calculator_spec")
-  possiblePaths.push(path.join(workspaceRoot, "spec", relativeFile));
+    // 3. User spec/ directory (e.g. spec/calculator_spec.rb -> require "calculator_spec")
+    possiblePaths.push(path.join(workspaceRoot, "spec", relativeFile));
 
-  // 4. Package vendor/gems/*/lib/ directory for the bundled RSpec version
-  const packageGemsDir = path.join(PACKAGE_ROOT, "vendor", "gems");
-  addGemLibraryPaths(possiblePaths, packageGemsDir, relativeFile);
+    // 4. Package vendor/gems/*/lib/ directory for the bundled RSpec version
+    const packageGemsDir = path.join(PACKAGE_ROOT, "vendor", "gems");
+    addGemLibraryPaths(possiblePaths, packageGemsDir, relativeFile);
 
-  // 5. Additional gems installed by Bundler under the workspace
-  const bundledRubyDir = path.join(workspaceRoot, "vendor", "bundle", "ruby");
-  if (fs.existsSync(bundledRubyDir)) {
-    for (const rubyDirectory of fs.readdirSync(bundledRubyDir, { withFileTypes: true })) {
-      if (rubyDirectory.isDirectory()) {
-        addGemLibraryPaths(
-          possiblePaths,
-          path.join(bundledRubyDir, rubyDirectory.name, "gems"),
-          relativeFile
-        );
+    // 5. Additional gems installed by Bundler under the workspace
+    const bundledRubyDir = path.join(workspaceRoot, "vendor", "bundle", "ruby");
+    if (fs.existsSync(bundledRubyDir)) {
+      for (const rubyDirectory of fs.readdirSync(bundledRubyDir, { withFileTypes: true })) {
+        if (rubyDirectory.isDirectory()) {
+          addGemLibraryPaths(
+            possiblePaths,
+            path.join(bundledRubyDir, rubyDirectory.name, "gems"),
+            relativeFile
+          );
+        }
       }
     }
   }
@@ -137,5 +145,6 @@ export function resolveRubyModule(moduleName, options = {}) {
  * @param {boolean} [options.allowOutsideRoots=false] Allow files outside the workspace and package roots
  */
 export function registerResolverBridge(options = {}) {
-  globalThis.resolveRubyModule = (moduleName) => resolveRubyModule(moduleName, options);
+  globalThis.resolveRubyModule = (moduleName, exactPath = false) =>
+    resolveRubyModule(moduleName, { ...options, exactPath });
 }
