@@ -102,7 +102,9 @@ module CustomRequireHook
       end
       result = require_host_feature(abs_feature, true)
       return result unless result.nil?
-      raise LoadError.new("cannot load such file -- #{abs_feature}", path: abs_feature)
+      error = LoadError.new("cannot load such file -- #{abs_feature}")
+      error.define_singleton_method(:path) { abs_feature }
+      raise error
     end
 
     # Call the original require with an explicit path: super on require_relative
