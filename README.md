@@ -168,10 +168,6 @@ The path is absolute or relative to the workspace root (the working directory), 
 
 The custom module must be compatible with the installed `@ruby/wasm-wasi` `DefaultRubyVM`, including its WASI/JS imports and Ruby VM interface. It must provide `js`, `json`, `stringio`, and the standard libraries required by RSpec and the application. This does not guarantee compatibility with every `rbwasm pack` output or Ruby version. Use only trusted WASM and configuration.
 
-For a custom WASM, `require` first searches the Ruby VM's own libraries and embedded gems, then falls back to the workspace, bundled RSpec, and `vendor/bundle`, in that order. A dependency error from an embedded feature is propagated instead of replacing that feature with a host file. For `rspec` and `rspec/...`, the presence of embedded `rspec/core` selects embedded RSpec; otherwise the host resolver is used. Missing RSpec components fail instead of being borrowed from the other side. If the custom environment already loaded RSpec before the hook is installed, that existing state still applies.
-
-This is require-path resolution, not a full Bundler dependency solver: gem versions and compatibility are not automatically verified. Keep each RSpec installation and its dependencies compatible. Existing host-side `load` behavior and host file access restrictions remain unchanged.
-
 For example, with an RgGen WASM containing `rggen-core`, a workspace spec can exercise the embedded gem:
 
 ```ruby
@@ -185,6 +181,25 @@ end
 ```
 
 Save it as `spec/rggen_spec.rb` and run `npx rspec-wasm`. Use `setup` to load any RubyGems or application initialization the custom build requires.
+
+#### Loading Ruby Files
+
+When `wasmPath` is set, a normal `require` searches for files in this order:
+
+1. Libraries and embedded gems inside the Ruby VM
+2. Files in the workspace
+3. RSpec bundled with `rspec-wasm`
+4. Gems installed in the workspace's `vendor/bundle`
+
+For example, if `require "rggen/core"` is available both inside the VM and in `vendor/bundle`, the VM's file is used. If a dependency error occurs while loading that file, the error is reported rather than retrying with the host file of the same name.
+
+**Choosing RSpec:** If the WASM contains `rspec/core`, its RSpec is used; otherwise, RSpec is loaded from the host. If a required RSpec component is missing from the selected side, loading fails instead of borrowing it from the other side. This selection also applies to absolute paths under identified RSpec component directories. If RSpec was loaded before the require hook was installed, that existing state remains.
+
+**`require_relative`:** The path is resolved relative to the calling file, on the same filesystem. For example, `require_relative "../lib/calculator"` in the workspace's `spec/calculator_spec.rb` loads the workspace's `lib/calculator.rb`. A call from a file inside the VM instead searches inside the VM. Neither falls back to the other filesystem if the file is missing.
+
+The host file access restrictions described above still apply. If the calling file has the same absolute path on both the host and the VM and its origin cannot be determined, a `LoadError` is raised. The priority for `load` remains unchanged.
+
+This mechanism is not a Bundler dependency solver and does not automatically verify gem versions or compatibility. Use compatible versions of RSpec and its dependencies.
 
 ### Using Additional Gems with Bundler
 

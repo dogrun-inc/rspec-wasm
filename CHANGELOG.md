@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep `require_relative` on the calling file's filesystem and report ambiguous source paths instead of loading a colliding file.
+
 ### Added
 
 - Allow a compatible custom Ruby WASM to be selected with `wasmPath` in the configuration.
