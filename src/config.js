@@ -41,7 +41,7 @@ export function parseCliArguments(args) {
  * @param {Object} [options] Loading options
  * @param {string} [options.workspaceRoot=process.cwd()] Workspace root
  * @param {string} [options.configPath] Explicit configuration path
- * @returns {Promise<{ setup?: Function, teardown?: Function }>} Configuration object
+ * @returns {Promise<{ wasmPath?: string, setup?: Function, teardown?: Function }>} Configuration object
  */
 export async function loadConfig(options = {}) {
   const workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
@@ -67,6 +67,11 @@ export async function loadConfig(options = {}) {
 
   if (!config || typeof config !== "object" || Array.isArray(config)) {
     throw new TypeError(`Configuration must default-export an object: ${resolvedPath}`);
+  }
+
+  if (config.wasmPath !== undefined &&
+      (typeof config.wasmPath !== "string" || config.wasmPath.trim().length === 0)) {
+    throw new TypeError(`Configuration 'wasmPath' must be a non-empty string: ${resolvedPath}`);
   }
 
   for (const hookName of ["setup", "teardown"]) {
