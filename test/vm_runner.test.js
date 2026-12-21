@@ -167,6 +167,13 @@ test("custom WASM: uses host RSpec consistently when embedded core is missing", 
     }
   );
   assert.equal(vm.eval('require "rspec/core"; "#{RSPEC_TEST_CORE}:#{RSPEC_TEST_SUPPORT}"').toJS(), "host:host");
+  assert.equal(vm.eval(`
+    begin
+      require "rspec/missing"
+    rescue LoadError => error
+      error.path
+    end
+  `).toJS(), "rspec/missing");
 });
 
 test("custom WASM: reports a newly loaded RSpec feature correctly during core selection", async () => {
