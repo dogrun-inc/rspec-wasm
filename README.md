@@ -20,6 +20,7 @@ Traditionally, running Ruby code in WebAssembly or Node.js required wrapping Rub
 
 - **IDE Support**: Full syntax highlighting, formatting, static analysis, and autocompletion for Ruby files.
 - **Native RSpec**: Write pure Ruby test suites (`*_spec.rb`) without any JavaScript boilerplate.
+- **Flexible Ruby WASM**: Use the bundled Ruby 4.0 runtime, a [different Ruby version](#using-a-different-ruby-version), or a [compatible custom build](#using-a-custom-ruby-wasm).
 
 `rspec-wasm` solves this by seamlessly hooking Ruby's `Kernel#require`, `require_relative`, and `load` methods to resolve `.rb` files directly from your Node.js filesystem.
 

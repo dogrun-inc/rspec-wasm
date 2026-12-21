@@ -20,6 +20,7 @@
 
 - **IDE 支援**: Ruby ファイルに対するシンタックスハイライト、フォーマット、静的解析、自動補完が効く。
 - **いつもの RSpec**: 純粋な Ruby テストスイート (`*_spec.rb`) で完結し、JavaScript の記述不要。
+- **柔軟な Ruby WASM**: 同梱の Ruby 4.0 に加え、[別の Ruby バージョン](#別の-ruby-バージョンを使用)や[互換性のあるカスタムビルド](#カスタム-ruby-wasm-の使用)を使用可能。
 
 `rspec-wasm` は、Ruby の `Kernel#require`、`require_relative`、`load` メソッドを透過的にフックし、Node.js のファイルシステムから直接 `.rb` ファイルを解決することでこの問題を解決します。
 

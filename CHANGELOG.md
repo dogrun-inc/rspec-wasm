@@ -7,17 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Keep `require_relative` on the calling file's filesystem and report ambiguous source paths instead of loading a colliding file.
+## [0.3.0] - 2026-12-22
 
 ### Added
 
-- Allow a compatible custom Ruby WASM to be selected with `wasmPath` in the configuration.
+- Allow a compatible custom Ruby WASM or a different Ruby version to be selected with `wasmPath` in the configuration.
 
 ### Changed
 
-- Prefer embedded features for custom WASM and keep RSpec components on the selected embedded or host side. Propagate dependency loading errors without silently substituting another file.
+- Prefer embedded features for custom WASM and keep RSpec components on the selected embedded or host side.
+
+### Fixed
+
+- Keep `require_relative` on the calling file's filesystem and report ambiguous source paths instead of loading a colliding file.
+- Propagate dependency loading errors without silently substituting another file.
 
 ## [0.2.0] - 2026-10-15
 
@@ -61,7 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Unit, integration, and CLI end-to-end coverage for successful and failing specs, module resolution, Bundler gems, VM initialization, security restrictions, and stream restoration.
 - English and Japanese documentation covering installation, usage, limitations, additional gems, security options, examples, and local development.
 
-[Unreleased]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/dogrun-inc/rspec-wasm/releases/tag/v0.1.0
