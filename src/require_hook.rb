@@ -170,7 +170,9 @@ module CustomRequireHook
     return result unless result.nil?
 
     if prefer_embedded && rspec_feature
-      raise LoadError, "RSpec feature not found in the selected host RSpec: #{feature_name}"
+      error = LoadError.new("RSpec feature not found in the selected host RSpec: #{feature_name}")
+      error.define_singleton_method(:path) { feature_name }
+      raise error
     end
     super(name)
   end
