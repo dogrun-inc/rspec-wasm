@@ -198,7 +198,7 @@ For example, if `require "rggen/core"` is available both inside the VM and in `v
 
 **`require_relative`:** The path is resolved relative to the calling file, on the same filesystem. For example, `require_relative "../lib/calculator"` in the workspace's `spec/calculator_spec.rb` loads the workspace's `lib/calculator.rb`. A call from a file inside the VM instead searches inside the VM. Neither falls back to the other filesystem if the file is missing.
 
-The host file access restrictions described above still apply. If the calling file has the same absolute path on both the host and the VM and its origin cannot be determined, a `LoadError` is raised. The priority for `load` remains unchanged.
+The host file access restrictions described above still apply. If the calling file has the same absolute path on both the host and the VM and its origin cannot be determined, a `LoadError` is raised. A `LoadError` is also raised if a VM-side `require_relative` targets a path already cached by a host `require`. The priority for `load` remains unchanged.
 
 This mechanism is not a Bundler dependency solver and does not automatically verify gem versions or compatibility. Use compatible versions of RSpec and its dependencies.
 

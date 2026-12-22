@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Keep `require_relative` on the calling file's filesystem and report ambiguous source paths instead of loading a colliding file.
+- Reject VM-side `require_relative` targets that collide with cached host features.
 - Propagate dependency loading errors without silently substituting another file.
 
 ## [0.2.0] - 2026-10-15
