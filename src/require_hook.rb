@@ -107,6 +107,20 @@ module CustomRequireHook
       raise error
     end
 
+    candidates = if abs_feature.end_with?(".rb", ".so")
+      [abs_feature]
+    else
+      [abs_feature, "#{abs_feature}.rb", "#{abs_feature}.so"]
+    end
+    collision = candidates.find do |candidate|
+      host_sources[candidate] && $LOADED_FEATURES_SET[candidate] && $LOADED_FEATURES.include?(candidate)
+    end
+    if collision
+      error = LoadError.new("require_relative target conflicts with a loaded host feature: #{collision}")
+      error.define_singleton_method(:path) { abs_feature }
+      raise error
+    end
+
     # Call the original require with an explicit path: super on require_relative
     # would resolve relative to this hook rather than the original caller.
     CustomRequireHook.instance_method(:require).bind(self).super_method.call(abs_feature)
