@@ -31,6 +31,8 @@ Traditionally, running Ruby code in WebAssembly or Node.js required wrapping Rub
 - **Native C-extension Gems**: Host-native extensions cannot be loaded into WASM. A custom build may include extensions compiled for that WASM runtime.
 - **Bundler**: Additional pure Ruby gems must be installed into the project-local `vendor/bundle` directory as described below. Gems installed only in the system location are not resolved.
 - **Failure Source Snippets**: RSpec may be unable to display the failing source line because Ruby WASM cannot directly read files from the host filesystem. Assertion details and backtraces are still shown.
+- **VM-side `require_relative` and Symlinks**: If a VM-side path resolves through a symlink to a path already cached by a host `require`, the collision check may be bypassed and the host implementation may be reused.
+- **Host-side `require_relative` and Cached Names**: A previous host `require` may cache a request name that resolves to a different file from a later `require_relative` target. The later call may incorrectly report that the target is already loaded, even if it is missing or different.
 
 ---
 
@@ -196,9 +198,9 @@ For example, if `require "rggen/core"` is available both inside the VM and in `v
 
 **Choosing RSpec:** If the WASM contains `rspec/core`, its RSpec is used; otherwise, RSpec is loaded from the host. If a required RSpec component is missing from the selected side, loading fails instead of borrowing it from the other side. This selection also applies to absolute paths under identified RSpec component directories. If RSpec was loaded before the require hook was installed, that existing state remains.
 
-**`require_relative`:** The path is resolved relative to the calling file, on the same filesystem. For example, `require_relative "../lib/calculator"` in the workspace's `spec/calculator_spec.rb` loads the workspace's `lib/calculator.rb`. A call from a file inside the VM instead searches inside the VM. Neither falls back to the other filesystem if the file is missing.
+**`require_relative`:** The path is resolved relative to the calling file, on the same filesystem. For example, `require_relative "../lib/calculator"` in the workspace's `spec/calculator_spec.rb` loads the workspace's `lib/calculator.rb`. A call from a file inside the VM instead searches inside the VM. Neither falls back to the other filesystem if the file is missing, subject to the caching limitations described above.
 
-The host file access restrictions described above still apply. If the calling file has the same absolute path on both the host and the VM and its origin cannot be determined, a `LoadError` is raised. A `LoadError` is also raised if a VM-side `require_relative` targets a path already cached by a host `require`. The priority for `load` remains unchanged.
+The host file access restrictions described above still apply. If the calling file has the same absolute path on both the host and the VM and its origin cannot be determined, a `LoadError` is raised. A `LoadError` is also raised if a VM-side `require_relative` targets a path already cached by a host `require`, except for the symlink limitation described above. The priority for `load` remains unchanged.
 
 This mechanism is not a Bundler dependency solver and does not automatically verify gem versions or compatibility. Use compatible versions of RSpec and its dependencies.
 
