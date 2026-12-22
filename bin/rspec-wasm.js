@@ -29,7 +29,7 @@ async function main() {
   }
 
   const config = await loadConfig({ workspaceRoot, configPath });
-  const vm = await createRubyVM({ allowOutsideRoots });
+  const vm = await createRubyVM({ allowOutsideRoots, wasmPath: config.wasmPath });
   const exitCode = await runWithConfig(
     config,
     { vm, workspaceRoot },

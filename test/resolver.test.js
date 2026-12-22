@@ -104,6 +104,23 @@ test("resolveRubyModule: returns null for unknown module", () => {
   assert.equal(resStr, null);
 });
 
+test("resolveRubyModule: exact paths do not fall back to workspace-relative files", (t) => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "rspec-wasm-exact-"));
+  const fileName = `shadow-${path.basename(workspace)}.rb`;
+  fs.writeFileSync(path.join(workspace, fileName), "HOST_SHADOW = true\n");
+  const previousDirectory = process.cwd();
+  process.chdir(workspace);
+  t.after(() => {
+    process.chdir(previousDirectory);
+    fs.rmSync(workspace, { recursive: true, force: true });
+  });
+
+  assert.notEqual(resolveRubyModule(`/${fileName}`), null);
+  assert.equal(resolveRubyModule(`/${fileName}`, { exactPath: true }), null);
+  assert.throws(() => resolveRubyModule(fileName, { exactPath: true }), /Expected an absolute/);
+  assert.notEqual(resolveRubyModule(path.join(workspace, fileName), { exactPath: true }), null);
+});
+
 test("resolveRubyModule: requires opt-in for files outside allowed roots", (t) => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "rspec-wasm-"));
   const externalRubyFile = path.join(temporaryDirectory, "external.rb");

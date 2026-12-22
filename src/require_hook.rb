@@ -14,6 +14,8 @@ $LOADED_FEATURES_SET ||= {}
 # Found files are evaluated directly in +TOPLEVEL_BINDING+, and pending +autoload+ triggers are cleared.
 #
 module CustomRequireHook
+  @host_sources = {}
+
   # Clears any pending +autoload+ constant definitions matching the given feature path.
   #
   # In CRuby, evaluating source code via +eval+ does not automatically clear internal +autoload+
@@ -68,29 +70,12 @@ module CustomRequireHook
       clear_autoload_for(feature_name)
       clear_autoload_for(file_path)
 
+      CustomRequireHook.instance_variable_get(:@host_sources)[File.expand_path(file_path)] = true
       eval(ruby_code, TOPLEVEL_BINDING, file_path)
       return true
     end
 
     super(name, wrap)
-  rescue LoadError => e
-    if !feature_name.end_with?(".rb")
-      rb_feature = "#{feature_name}.rb"
-      res_rb = JS.global.call(:resolveRubyModule, rb_feature).to_s
-      if !res_rb.empty? && res_rb != "null" && res_rb != "undefined"
-        data = JSON.parse(res_rb)
-        ruby_code = data["code"]
-        file_path = data["file_path"]
-
-        clear_autoload_for(feature_name)
-        clear_autoload_for(rb_feature)
-        clear_autoload_for(file_path)
-
-        eval(ruby_code, TOPLEVEL_BINDING, file_path)
-        return true
-      end
-    end
-    raise e
   end
 
   # Intercepts +Kernel#require_relative+ calls.
@@ -110,7 +95,35 @@ module CustomRequireHook
     end
     caller_dir = File.dirname(base_file)
     abs_feature = File.expand_path(relative_feature.to_s, caller_dir)
-    require(abs_feature)
+    host_sources = CustomRequireHook.instance_variable_get(:@host_sources)
+    if host_sources[File.expand_path(base_file)]
+      if File.file?(base_file)
+        raise LoadError, "ambiguous require_relative source exists in both host and Ruby VM: #{base_file}"
+      end
+      result = require_host_feature(abs_feature, true)
+      return result unless result.nil?
+      error = LoadError.new("cannot load such file -- #{abs_feature}")
+      error.define_singleton_method(:path) { abs_feature }
+      raise error
+    end
+
+    candidates = if abs_feature.end_with?(".rb", ".so")
+      [abs_feature]
+    else
+      [abs_feature, "#{abs_feature}.rb", "#{abs_feature}.so"]
+    end
+    collision = candidates.find do |candidate|
+      host_sources[candidate] && $LOADED_FEATURES_SET[candidate] && $LOADED_FEATURES.include?(candidate)
+    end
+    if collision
+      error = LoadError.new("require_relative target conflicts with a loaded host feature: #{collision}")
+      error.define_singleton_method(:path) { abs_feature }
+      raise error
+    end
+
+    # Call the original require with an explicit path: super on require_relative
+    # would resolve relative to this hook rather than the original caller.
+    CustomRequireHook.instance_method(:require).bind(self).super_method.call(abs_feature)
   end
 
   # Intercepts +Kernel#require+ calls.
@@ -130,11 +143,83 @@ module CustomRequireHook
     feature_name = name.to_s
     return false if $LOADED_FEATURES_SET[feature_name]
 
-    res = JS.global.call(:resolveRubyModule, feature_name).to_s
+    prefer_embedded = defined?(RSPEC_WASM_PREFER_EMBEDDED) && RSPEC_WASM_PREFER_EMBEDDED
+    rspec_feature = feature_name == "rspec" || feature_name == "rspec.rb" ||
+      feature_name.start_with?("rspec/")
+    if prefer_embedded && !rspec_feature
+      rspec_feature = rspec_source_path?(feature_name, caller_locations(1, 1).first)
+    end
+
+    if prefer_embedded && rspec_feature
+      unless CustomRequireHook.instance_variable_defined?(:@rspec_source)
+        # Select one source for the whole RSpec family before loading any component.
+        features_before = $LOADED_FEATURES.dup
+        CustomRequireHook.instance_variable_set(:@rspec_source, :embedded)
+        begin
+          loaded = super("rspec/core")
+        rescue LoadError => error
+          raise unless error.path == "rspec/core"
+
+          CustomRequireHook.instance_variable_set(:@rspec_source, :host)
+        else
+          return loaded if feature_name == "rspec/core" || feature_name == "rspec/core.rb"
+
+          expected = feature_name.end_with?(".rb", ".so") ? feature_name : "#{feature_name}.rb"
+          return true if ($LOADED_FEATURES - features_before).any? { |path| path == expected || path.end_with?("/#{expected}") }
+        end
+      end
+
+      if CustomRequireHook.instance_variable_get(:@rspec_source) == :embedded
+        return super(name)
+      end
+    elsif prefer_embedded
+      begin
+        return super(name)
+      rescue LoadError => error
+        raise unless error.path == feature_name
+      end
+    end
+
+    result = require_host_feature(feature_name)
+    return result unless result.nil?
+
+    if prefer_embedded && rspec_feature
+      error = LoadError.new("RSpec feature not found in the selected host RSpec: #{feature_name}")
+      error.define_singleton_method(:path) { feature_name }
+      raise error
+    end
+    super(name)
+  end
+
+  private
+
+  def rspec_source_path?(feature_name, caller_location)
+    source = CustomRequireHook.instance_variable_get(:@rspec_source)
+    return false unless source
+    return false unless feature_name.start_with?("/") || feature_name.match?(/\A[A-Za-z]:[\\\/]/)
+
+    host_sources = CustomRequireHook.instance_variable_get(:@host_sources)
+    feature_path = File.expand_path(feature_name)
+    candidates = $LOADED_FEATURES + [caller_location&.absolute_path || caller_location&.path].compact
+    candidates.any? do |loaded|
+      loaded_path = File.expand_path(loaded)
+      match = loaded_path.match(%r{\A(.*/rspec/)(?:core|support|expectations|mocks|matchers)(?:/|\.rb\z)})
+      next false unless match
+      loaded_source = host_sources[loaded_path] ? :host : :embedded
+      loaded_source == source && feature_path.start_with?(match[1])
+    end
+  end
+
+  def require_host_feature(feature_name, exact_path = false)
+    return false if $LOADED_FEATURES_SET[feature_name]
+
+    res = JS.global.call(:resolveRubyModule, feature_name, exact_path).to_s
     if !res.empty? && res != "null" && res != "undefined"
       data = JSON.parse(res)
       ruby_code = data["code"]
       file_path = data["file_path"]
+
+      return false if $LOADED_FEATURES_SET[file_path]
 
       $LOADED_FEATURES_SET[feature_name] = true
       $LOADED_FEATURES_SET[file_path] = true
@@ -143,36 +228,21 @@ module CustomRequireHook
       clear_autoload_for(feature_name)
       clear_autoload_for(file_path)
 
-      eval(ruby_code, TOPLEVEL_BINDING, file_path)
-      return true
-    end
-
-    super(name)
-  rescue LoadError => e
-    if !feature_name.end_with?(".rb")
-      rb_feature = "#{feature_name}.rb"
-      if !$LOADED_FEATURES_SET[rb_feature]
-        res_rb = JS.global.call(:resolveRubyModule, rb_feature).to_s
-        if !res_rb.empty? && res_rb != "null" && res_rb != "undefined"
-          data = JSON.parse(res_rb)
-          ruby_code = data["code"]
-          file_path = data["file_path"]
-
-          $LOADED_FEATURES_SET[feature_name] = true
-          $LOADED_FEATURES_SET[rb_feature] = true
-          $LOADED_FEATURES_SET[file_path] = true
-          $LOADED_FEATURES << file_path unless $LOADED_FEATURES.include?(file_path)
-
-          clear_autoload_for(feature_name)
-          clear_autoload_for(rb_feature)
-          clear_autoload_for(file_path)
-
-          eval(ruby_code, TOPLEVEL_BINDING, file_path)
-          return true
+      CustomRequireHook.instance_variable_get(:@host_sources)[File.expand_path(file_path)] = true
+      loaded = false
+      begin
+        eval(ruby_code, TOPLEVEL_BINDING, file_path)
+        loaded = true
+      ensure
+        unless loaded
+          $LOADED_FEATURES_SET.delete(feature_name)
+          $LOADED_FEATURES_SET.delete(file_path)
+          $LOADED_FEATURES.delete(file_path)
         end
       end
+      return true
     end
-    raise e
+    nil
   end
 end
 
