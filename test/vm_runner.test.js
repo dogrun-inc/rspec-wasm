@@ -262,6 +262,74 @@ test("custom WASM: host require_relative stays on the host even when the path ex
   assert.equal(vm.eval('require "parent"; RELATIVE_SOURCE').toJS(), "host");
 });
 
+test("custom WASM: embedded require_relative rejects a cached host path", async (t) => {
+  const guest = fs.mkdtempSync(path.join(os.tmpdir(), "rspec-wasm-cached-host-"));
+  t.after(() => fs.rmSync(guest, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(guest, "parent.rb"), `
+    module EmbeddedParent
+      def self.shared; require_relative "shared"; end
+      def self.shared_rb; require_relative "shared.rb"; end
+      def self.bare; require_relative "bare"; end
+      def self.other; require_relative "other"; end
+    end
+  `);
+  fs.writeFileSync(path.join(guest, "shared.rb"), 'CACHED_RELATIVE_SOURCE = "embedded"\n');
+  fs.writeFileSync(path.join(guest, "bare.rb"), 'BARE_RELATIVE_SOURCE = "embedded"\n');
+  fs.writeFileSync(path.join(guest, "other.rb"), 'OTHER_RELATIVE_SOURCE = "embedded"\n');
+
+  const module = await WebAssembly.compile(fs.readFileSync(resolveRubyWasmBinary()));
+  const wasi = new WASI({ version: "preview1", returnOnExit: true, preopens: { "/embedded": guest } });
+  const { vm } = await RubyVM.instantiateModule({ module, wasip1: wasi });
+  registerResolverBridge();
+  const resolve = globalThis.resolveRubyModule;
+  globalThis.resolveRubyModule = (name, exactPath) => {
+    if (name === "host_shared") {
+      return JSON.stringify({ file_path: "/embedded/shared.rb", code: 'CACHED_RELATIVE_SOURCE = "host"' });
+    }
+    if (name === "host_other") {
+      return JSON.stringify({ file_path: "/embedded/other.rb", code: 'LOADED_HOST_OTHER = true' });
+    }
+    if (name === "host_bare") {
+      return JSON.stringify({ file_path: "/embedded/bare", code: 'BARE_RELATIVE_SOURCE = "host"' });
+    }
+    return resolve(name, exactPath);
+  };
+  vm.eval('RSPEC_WASM_PREFER_EMBEDDED = true');
+  vm.eval(fs.readFileSync(new URL("../src/require_hook.rb", import.meta.url), "utf-8"));
+  vm.eval('require "host_shared"; require "host_bare"; require "/embedded/parent"');
+
+  for (const [method, target, cached] of [
+    ["shared", "/embedded/shared", "/embedded/shared.rb"],
+    ["shared_rb", "/embedded/shared.rb", "/embedded/shared.rb"],
+    ["bare", "/embedded/bare", "/embedded/bare"],
+  ]) {
+    const result = JSON.parse(vm.eval(`
+      begin
+        EmbeddedParent.${method}
+        JSON.generate({ success: true })
+      rescue LoadError => error
+        JSON.generate({ path: error.path, message: error.message })
+      end
+    `).toJS());
+    assert.equal(result.path, target);
+    assert.equal(result.message, `require_relative target conflicts with a loaded host feature: ${cached}`);
+  }
+  assert.equal(vm.eval("CACHED_RELATIVE_SOURCE").toJS(), "host");
+  assert.equal(vm.eval("BARE_RELATIVE_SOURCE").toJS(), "host");
+  fs.unlinkSync(path.join(guest, "shared.rb"));
+  assert.equal(vm.eval(`
+    begin
+      EmbeddedParent.shared
+      "unexpected success"
+    rescue LoadError => error
+      error.path
+    end
+  `).toJS(), "/embedded/shared");
+  vm.eval('load "host_other"');
+  assert.equal(vm.eval('EmbeddedParent.other; OTHER_RELATIVE_SOURCE').toJS(), "embedded");
+  assert.equal(vm.eval("EmbeddedParent.other").toJS(), false);
+});
+
 test("require_relative: missing host files raise LoadError with the resolved path", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "rspec-wasm-missing-relative-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
