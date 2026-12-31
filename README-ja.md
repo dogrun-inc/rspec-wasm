@@ -7,7 +7,7 @@
 [English](README.md) | [日本語](README-ja.md)
 
 [![Node.js](https://img.shields.io/badge/Node.js-18+-417E38?logo=Node.js&logoColor=white)](https://nodejs.org/ja)
-[![Default Ruby 4.0](https://img.shields.io/badge/Ruby-default%204.0-CC342D?logo=ruby&logoColor=white)](https://www.ruby-lang.org/ja/)
+[![Default Ruby 4.1](https://img.shields.io/badge/Ruby-default%204.1-CC342D?logo=ruby&logoColor=white)](https://www.ruby-lang.org/ja/)
 [![ruby.wasm 2.x](https://img.shields.io/badge/ruby.wasm-2.x-654FF0?logo=webassembly&logoColor=white)](https://github.com/ruby/ruby.wasm)
 [![RSpec 3.13](https://img.shields.io/badge/RSpec-3.13-E9573F)](https://rspec.info/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -20,7 +20,7 @@
 
 - **IDE 支援**: Ruby ファイルに対するシンタックスハイライト、フォーマット、静的解析、自動補完が効く。
 - **いつもの RSpec**: 純粋な Ruby テストスイート (`*_spec.rb`) で完結し、JavaScript の記述不要。
-- **柔軟な Ruby WASM**: 同梱の Ruby 4.0 に加え、[別の Ruby バージョン](#別の-ruby-バージョンを使用)や[互換性のあるカスタムビルド](#カスタム-ruby-wasm-の使用)を使用可能。
+- **柔軟な Ruby WASM**: 同梱の Ruby 4.1 に加え、[別の Ruby バージョン](#別の-ruby-バージョンを使用)や[互換性のあるカスタムビルド](#カスタム-ruby-wasm-の使用)を使用可能。
 
 `rspec-wasm` は、Ruby の `Kernel#require`、`require_relative`、`load` メソッドを透過的にフックし、Node.js のファイルシステムから直接 `.rb` ファイルを解決することでこの問題を解決します。
 
@@ -135,10 +135,10 @@ npx rspec-wasm --config config/rspec-wasm.mjs spec/example_spec.rb
 
 ### 別の Ruby バージョンを使用
 
-既定では同梱の Ruby 4.0 WASM を使用します。別のバージョンを使うには、対応する公式 npm パッケージを追加し、その WASM を `wasmPath` に指定します。例えば Ruby 3.4 の場合：
+既定では同梱の Ruby 4.1 WASM を使用します。別のバージョンを使うには、対応する公式 npm パッケージを追加し、その WASM を `wasmPath` に指定します。例えば Ruby 3.4 の場合：
 
 ```bash
-npm install --save-dev --save-exact @ruby/3.4-wasm-wasi@2.10.1
+npm install --save-dev --save-exact @ruby/3.4-wasm-wasi@2.11.1
 ```
 
 ワークスペースの `rspec-wasm.config.mjs`：
@@ -149,9 +149,9 @@ export default {
 };
 ```
 
-通常どおり `npx rspec-wasm` を実行します。Ruby 3.3 の場合は、パッケージ名とパスの `3.4` を `3.3` に変更してください。
+通常どおり `npx rspec-wasm` を実行します。Ruby 3.3 や 4.0 の場合は、パッケージ名とパスの `3.4` を `3.3` や `4.0` に変更してください。
 
-公式パッケージ 2.10.1 と `@ruby/wasm-wasi` 2.10.1 の組み合わせで、Ruby 3.3.3 および 3.4.1 の基本的な RSpec、`require_relative`、mock、JavaScript Promise の実行を確認しています。同じ条件の Ruby 3.2.4 では `SystemStackError` が発生し、spec を実行できませんでした。すべての機能や他のバージョンの互換性を保証するものではありません。
+公式パッケージ 2.11.1 と `@ruby/wasm-wasi` 2.11.1 の組み合わせで、Ruby 3.3.14、3.4.13、4.0.10 および 4.1.0 の基本的な RSpec、`require_relative`、mock、JavaScript Promise の実行を確認しています。Ruby 3.2 は ruby.wasm 2.11.x では提供されておらず、2.10.1 の Ruby 3.2.4 では `SystemStackError` が発生し、spec を実行できませんでした。すべての機能や他のバージョンの互換性を保証するものではありません。
 
 ### カスタム Ruby WASM の使用
 
@@ -167,7 +167,7 @@ export default {
 };
 ```
 
-パスは絶対パス、またはワークスペースのルート（起動時の作業ディレクトリ）からの相対パスです。`--config` で別ディレクトリの設定ファイルを指定しても基準は変わりません。`wasmPath` を省略すると従来どおり同梱の Ruby 4.0 WASM を使用します。指定した WASM が見つからない、または無効な場合はエラーとなり、同梱版へ自動的に切り替わることはありません。
+パスは絶対パス、またはワークスペースのルート（起動時の作業ディレクトリ）からの相対パスです。`--config` で別ディレクトリの設定ファイルを指定しても基準は変わりません。`wasmPath` を省略すると従来どおり同梱の Ruby 4.1 WASM を使用します。指定した WASM が見つからない、または無効な場合はエラーとなり、同梱版へ自動的に切り替わることはありません。
 
 カスタム WASM は、インストール済みの `@ruby/wasm-wasi` の `DefaultRubyVM` と互換性があり、WASI/JS の import や Ruby VM インターフェースを満たす必要があります。また、`js`、`json`、`stringio`、RSpec やアプリケーションに必要な標準ライブラリが必要です。すべての `rbwasm pack` 成果物や Ruby バージョンとの互換性を保証するものではありません。信頼できる WASM と設定のみを使用してください。
 
