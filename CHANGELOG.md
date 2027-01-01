@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the bundled Ruby WASM runtime to Ruby 4.1 (`@ruby/4.1-wasm-wasi`) and `@ruby/wasm-wasi` to ruby.wasm 2.11.1.
+- Verified Ruby 3.3, 3.4, 4.0, and 4.1 official WASM packages at 2.11.1 with `wasmPath`.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
