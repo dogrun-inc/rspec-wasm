@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-01
+
 ### Changed
 
 - Updated the bundled Ruby WASM runtime to Ruby 4.1 (`@ruby/4.1-wasm-wasi`) and `@ruby/wasm-wasi` to ruby.wasm 2.11.1.
@@ -70,7 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Unit, integration, and CLI end-to-end coverage for successful and failing specs, module resolution, Bundler gems, VM initialization, security restrictions, and stream restoration.
 - English and Japanese documentation covering installation, usage, limitations, additional gems, security options, examples, and local development.
 
-[Unreleased]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/dogrun-inc/rspec-wasm/compare/v0.1.0...v0.1.1
