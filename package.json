@@ -1,6 +1,6 @@
 {
   "name": "rspec-wasm",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Run native RSpec tests directly on ruby.wasm without embedding Ruby in JavaScript",
   "main": "./bin/rspec-wasm.js",
   "bin": {
@@ -39,8 +39,8 @@
   },
   "homepage": "https://github.com/dogrun-inc/rspec-wasm#readme",
   "dependencies": {
-    "@ruby/4.0-wasm-wasi": "^2.10.1",
-    "@ruby/wasm-wasi": "^2.10.1"
+    "@ruby/4.1-wasm-wasi": "^2.11.1",
+    "@ruby/wasm-wasi": "^2.11.1"
   },
   "engines": {
     "node": ">=18"

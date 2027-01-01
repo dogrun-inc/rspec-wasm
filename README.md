@@ -7,7 +7,7 @@
 [English](README.md) | [日本語](README-ja.md)
 
 [![Node.js](https://img.shields.io/badge/Node.js-18+-417E38?logo=Node.js&logoColor=white)](https://nodejs.org/)
-[![Default Ruby 4.0](https://img.shields.io/badge/Ruby-default%204.0-CC342D?logo=ruby&logoColor=white)](https://www.ruby-lang.org/)
+[![Default Ruby 4.1](https://img.shields.io/badge/Ruby-default%204.1-CC342D?logo=ruby&logoColor=white)](https://www.ruby-lang.org/)
 [![ruby.wasm 2.x](https://img.shields.io/badge/ruby.wasm-2.x-654FF0?logo=webassembly&logoColor=white)](https://github.com/ruby/ruby.wasm)
 [![RSpec 3.13](https://img.shields.io/badge/RSpec-3.13-E9573F)](https://rspec.info/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -20,7 +20,7 @@ Traditionally, running Ruby code in WebAssembly or Node.js required wrapping Rub
 
 - **IDE Support**: Full syntax highlighting, formatting, static analysis, and autocompletion for Ruby files.
 - **Native RSpec**: Write pure Ruby test suites (`*_spec.rb`) without any JavaScript boilerplate.
-- **Flexible Ruby WASM**: Use the bundled Ruby 4.0 runtime, a [different Ruby version](#using-a-different-ruby-version), or a [compatible custom build](#using-a-custom-ruby-wasm).
+- **Flexible Ruby WASM**: Use the bundled Ruby 4.1 runtime, a [different Ruby version](#using-a-different-ruby-version), or a [compatible custom build](#using-a-custom-ruby-wasm).
 
 `rspec-wasm` solves this by seamlessly hooking Ruby's `Kernel#require`, `require_relative`, and `load` methods to resolve `.rb` files directly from your Node.js filesystem.
 
@@ -135,10 +135,10 @@ Configuration files execute arbitrary JavaScript in the Node.js process. Only us
 
 ### Using a Different Ruby Version
 
-The bundled Ruby 4.0 WASM is used by default. To use another version, add the corresponding official npm package and set `wasmPath` to its WASM binary. For example, for Ruby 3.4:
+The bundled Ruby 4.1 WASM is used by default. To use another version, add the corresponding official npm package and set `wasmPath` to its WASM binary. For example, for Ruby 3.4:
 
 ```bash
-npm install --save-dev --save-exact @ruby/3.4-wasm-wasi@2.10.1
+npm install --save-dev --save-exact @ruby/3.4-wasm-wasi@2.11.1
 ```
 
 In the workspace's `rspec-wasm.config.mjs`:
@@ -149,9 +149,9 @@ export default {
 };
 ```
 
-Run `npx rspec-wasm` as usual. For Ruby 3.3, replace `3.4` with `3.3` in both the package name and path.
+Run `npx rspec-wasm` as usual. For Ruby 3.3 or 4.0, replace `3.4` with `3.3` or `4.0` in both the package name and path.
 
-With the official versioned packages and `@ruby/wasm-wasi` both at 2.10.1, basic RSpec, `require_relative`, mocks, and JavaScript Promise execution were verified on Ruby 3.3.3 and 3.4.1. Under the same conditions, Ruby 3.2.4 failed to run specs with a `SystemStackError`. Compatibility with all features or other versions is not guaranteed.
+With the official versioned packages and `@ruby/wasm-wasi` both at 2.11.1, basic RSpec, `require_relative`, mocks, and JavaScript Promise execution were verified on Ruby 3.3.14, 3.4.13, 4.0.10, and 4.1.0. Ruby 3.2 is not provided by ruby.wasm 2.11.x, and with 2.10.1 Ruby 3.2.4 failed to run specs with a `SystemStackError`. Compatibility with all features or other versions is not guaranteed.
 
 ### Using a Custom Ruby WASM
 
@@ -167,7 +167,7 @@ export default {
 };
 ```
 
-The path is absolute or relative to the workspace root (the working directory), even when `--config` selects a configuration file in another directory. Omit `wasmPath` to keep using the bundled Ruby 4.0 WASM. A missing or invalid custom WASM fails the run; it does not fall back to the bundled runtime.
+The path is absolute or relative to the workspace root (the working directory), even when `--config` selects a configuration file in another directory. Omit `wasmPath` to keep using the bundled Ruby 4.1 WASM. A missing or invalid custom WASM fails the run; it does not fall back to the bundled runtime.
 
 The custom module must be compatible with the installed `@ruby/wasm-wasi` `DefaultRubyVM`, including its WASI/JS imports and Ruby VM interface. It must provide `js`, `json`, `stringio`, and the standard libraries required by RSpec and the application. This does not guarantee compatibility with every `rbwasm pack` output or Ruby version. Use only trusted WASM and configuration.
 
